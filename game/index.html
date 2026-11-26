@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ridge Runner — Alpine Air Rally</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c1a26; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+  .hidden { display: none !important; }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .panel {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(560px, 92vw); padding: 28px 32px; color: #eef6fb;
+    background: rgba(8, 20, 30, 0.82); border: 1px solid rgba(120, 220, 255, 0.35);
+    border-radius: 14px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(6px); text-align: center; z-index: 5;
+  }
+  .panel h1 { margin: 0 0 4px; font-size: 40px; letter-spacing: 2px; color: #ffb020; text-shadow: 0 0 18px rgba(255, 176, 32, 0.55); }
+  .panel h2 { margin: 0 0 10px; font-size: 30px; color: #ffb020; }
+  .panel .tag { margin: 0 0 16px; color: #aee6ff; font-size: 15px; letter-spacing: 1px; text-transform: uppercase; }
+  .panel p { margin: 8px 0; font-size: 15px; line-height: 1.55; color: #d6e8f2; }
+  .panel .muted { color: #8fb8cc; font-size: 13px; }
+  .panel kbd {
+    background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 4px; padding: 1px 6px; font-family: inherit; font-size: 13px;
+  }
+  .controls { text-align: left; display: inline-block; margin: 10px 0 4px; font-size: 14px; line-height: 1.9; color: #d6e8f2; }
+  .row { display: flex; gap: 12px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-size: 15px; font-weight: 700; color: #08202e; cursor: pointer;
+    background: #ffb020; border: none; border-radius: 8px; padding: 12px 20px;
+  }
+  button:hover { background: #ffc44d; }
+  button.secondary { background: transparent; color: #aee6ff; border: 1px solid rgba(174, 230, 255, 0.5); font-weight: 600; }
+  button.secondary:hover { background: rgba(174, 230, 255, 0.12); }
+  #corner { position: fixed; right: 14px; top: 14px; z-index: 4; }
+  #corner button { font-size: 12px; padding: 8px 12px; background: rgba(8, 20, 30, 0.6); color: #aee6ff; border: 1px solid rgba(174, 230, 255, 0.35); }
+  /* Screenshot mode: dock the title panel at the bottom so the plane,
+     runway and valley stay visible above it. */
+  body.shot #title-panel { top: auto; bottom: 14px; transform: translate(-50%, 0); padding: 14px 26px; width: min(620px, 92vw); }
+  body.shot #title-panel h1 { font-size: 28px; }
+  body.shot #title-panel .controls { display: none; }
+  body.shot #title-panel .tag { margin-bottom: 6px; }
+  body.shot #corner { display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="game" aria-label="Ridge Runner: fly the Kestrel bush plane through the rings and land on the mountain airstrip"></canvas>
+<canvas id="hud" aria-hidden="true"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="title-panel" class="panel">
+  <h1>RIDGE RUNNER</h1>
+  <p class="tag">Alpine Air Rally &middot; Kestrel RR-7</p>
+  <p>Fly the Kestrel bush plane down the valley, thread all nine glowing rings,
+     then bring her home onto the mountain airstrip. Rings refuel you &mdash;
+     run dry and you glide.</p>
+  <div class="controls">
+    <div><kbd>&larr;</kbd><kbd>&rarr;</kbd> / <kbd>A</kbd><kbd>D</kbd> or mouse &mdash; bank &amp; turn</div>
+    <div><kbd>&uarr;</kbd><kbd>&darr;</kbd> / <kbd>W</kbd><kbd>S</kbd> or mouse &mdash; climb &amp; dive</div>
+    <div><kbd>Shift</kbd> / <kbd>Ctrl</kbd> &mdash; throttle up / down</div>
+    <div><kbd>P</kbd> pause &nbsp;&middot;&nbsp; <kbd>R</kbd> restart &nbsp;&middot;&nbsp; <kbd>M</kbd> mute</div>
+  </div>
+  <div class="row">
+    <button id="btn-ring" type="button">Ring Run &mdash; 9 rings</button>
+    <button id="btn-free" type="button" class="secondary">Free Flight</button>
+  </div>
+  <p class="muted">Land slow and level on the strip. Hills and water end the run.</p>
+</div>
+
+<div id="pause-panel" class="panel hidden">
+  <h2>Paused</h2>
+  <p>The Kestrel is holding station over the valley.</p>
+  <div class="row">
+    <button id="btn-resume" type="button">Resume</button>
+    <button id="btn-title" type="button" class="secondary">Back to title</button>
+  </div>
+</div>
+
+<div id="end-panel" class="panel hidden">
+  <h2 id="end-title">Landed!</h2>
+  <div id="end-lines"></div>
+  <div class="row">
+    <button id="btn-again" type="button">Fly again</button>
+    <button id="btn-title-2" type="button" class="secondary">Back to title</button>
+  </div>
+</div>
+
+<div id="corner"><button id="btn-mute" type="button">Sound: on (M)</button></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
